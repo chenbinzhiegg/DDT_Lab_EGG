@@ -29,3 +29,11 @@ def d1h_rough_np3o_runner_cfg() -> dict:
     cfg["runner"]["experiment_name"] = "d1h_rough"
     cfg["runner"]["max_iterations"] = 20000
     return cfg
+
+
+def d1h_jump_spin_np3o_runner_cfg() -> dict:
+    """D1H jump-and-spin skill NP3O config."""
+    cfg = base_np3o_runner_cfg()
+    cfg["runner"]["experiment_name"] = "d1h_jump_spin"
+    cfg["runner"]["max_iterations"] = 10000
+    return cfg

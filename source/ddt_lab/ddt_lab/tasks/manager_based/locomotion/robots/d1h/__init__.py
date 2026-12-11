@@ -5,7 +5,7 @@
 
 import gymnasium as gym
 
-from . import agents, flat_env_cfg, rough_env_cfg
+from . import agents, flat_env_cfg, jump_env_cfg, rough_env_cfg
 
 ##
 # Register Gym environments. Each task is wired to NP3O (BarlowTwins-PPO).
@@ -51,5 +51,25 @@ gym.register(
     kwargs={
         "env_cfg_entry_point": rough_env_cfg.D1HRoughEnvCfg_PLAY,
         "np3o_cfg_entry_point": f"{agents.__name__}.np3o_cfg:d1h_rough_np3o_runner_cfg",
+    },
+)
+
+gym.register(
+    id="DDT-Jump-Spin-Flat-D1H-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": jump_env_cfg.D1HJumpSpinEnvCfg,
+        "np3o_cfg_entry_point": f"{agents.__name__}.np3o_cfg:d1h_jump_spin_np3o_runner_cfg",
+    },
+)
+
+gym.register(
+    id="DDT-Jump-Spin-Flat-D1H-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": jump_env_cfg.D1HJumpSpinEnvCfg_PLAY,
+        "np3o_cfg_entry_point": f"{agents.__name__}.np3o_cfg:d1h_jump_spin_np3o_runner_cfg",
     },
 )
