@@ -39,20 +39,7 @@
 
 ### 本机已完成的配置
 
-1. **修复 Isaac Lab editable 安装路径**
-   原环境指向 `/home/egg/IsaacLab`，但仓库已移动到 `/home/egg/Tools/IsaacLab`，导致 `import isaaclab` 失败。已对 `isaaclab`、`isaaclab_assets`、`isaaclab_contrib`、`isaaclab_mimic`、`isaaclab_rl`、`isaaclab_tasks` 重新执行 `pip install --no-deps -e`。
-2. **安装 ddt_lab**
-   `python -m pip install --no-deps -e source/ddt_lab`
-3. **本地复制机器人 URDF**
-   `cp -r` 了 `d1_description`、`d1h_description`、`tita_description` 到 `ddt_ros2_control/urdfs/`，与 `DDT_ros2_control_EGG` 完全解耦，不再依赖软链。
-4. **新增 D1H 任务**
-   新增 `robots/d1h/`（flat/rough/Play 共 4 个任务）与 `DDT_D1H_CFG` 资产配置，动作维度 8、观测维度 33。
-5. **修复 D1 事件配置**
-   `d1/rough_env_cfg.py` 中 3 处 `body_names=".*_base_link"` 与 URDF 的 `base_link` 不匹配，已改为 `base_link`（本地未提交）。
-6. **修复 conda 激活脚本**
-   `env_isaaclab/etc/conda/activate.d/setenv.sh` 原来引用不存在的 `/home/egg/unitree_rl_lab/unitree_rl_lab.sh`，并留空 `ISAACLAB_PATH`；已改为指向 `/home/egg/Tools/IsaacLab`。
-7. **安装 onnxruntime**
-   用于本地检查导出的 ONNX 输入输出与推理是否正常。
+本机为了让上游仓库跑通做了 7 处适配（Isaac Lab editable 路径、ddt_lab 安装、URDF 复制、D1H 任务、D1 补丁、conda 激活脚本、onnxruntime），完整清单见 [docs/troubleshooting_zh.md](docs/troubleshooting_zh.md) 第 1 节。重装 `env_isaaclab` 或 `IsaacLab` 后需要重做。
 
 ---
 
@@ -90,10 +77,13 @@ DDT_Lab/
 | `DDT-Velocity-Rough-D1H-v0` | D1H | 崎岖 |
 | `DDT-Velocity-Flat-Tita-v0` | Tita | 平地 |
 | `DDT-Velocity-Rough-Tita-v0` | Tita | 崎岖 |
+| `DDT-Jump-Spin-Flat-D1H-v0` | D1H | 平地（起跳 + 空中旋转 + 落地技能） |
 
 每个任务都有对应的 `*-Play-v0` 版本，默认 50 个环境、关闭域随机化，用于可视化。
 
 > D1H 是双足轮腿构型（FL/FR 各 3 个腿关节 + 1 个轮关节），奖励在 D1 基础上增加了基座高度、姿态和站距约束，并按双足重新调整了权重。
+>
+> `DDT-Jump-Spin-Flat-D1H-v0` 是固定技能任务：0~0.55 s 站立，0.55 s 后下蹲蓄力，0.8~1.15 s 起跳，空中按目标角速度旋转，落点后 0.25 s 内给软着陆奖励，2.10 s 后恢复站立。目标旋转角、滞空时间与各时间窗都定义在 [jump_env_cfg.py](source/ddt_lab/ddt_lab/tasks/manager_based/locomotion/robots/d1h/jump_env_cfg.py) 顶部，默认 180°。注意 D1H 腿部没有偏航关节，空中旋转只能靠轮子反作用力矩；URDF 正运动学显示完全伸腿时基座高度仅约 0.46 m，因此 360° 处于物理极限之外，可先用 90° 验证训练链路再升到 180°。
 
 ---
 
@@ -112,15 +102,14 @@ cd /home/egg/DDT_ALL/DDT_Lab_EGG
 python -u scripts/list_envs.py
 ```
 
-应输出 12 个 `DDT-*` 任务（D1 / D1H / Tita 各 4 个）。加 `-u` 是因为 Isaac Sim 关闭时会丢弃未刷新的 stdout。
+应输出 14 个 `DDT-*` 任务（D1 / Tita 各 4 个，D1H 6 个，后者包含平地/崎岖与起跳旋转任务）。加 `-u` 是因为 Isaac Sim 关闭时会丢弃未刷新的 stdout。
 
 ### 5.3 环境冒烟测试
 
 `zero_agent.py` 会一直运行，按 `Ctrl+C` 结束；看到 observation/action space 即说明环境创建成功。
 
 ```bash
-timeout 120 python -u scripts/zero_agent.py \
-  --task=DDT-Velocity-Flat-D1-v0 --num_envs 4 --headless
+timeout 120 python -u scripts/zero_agent.py --task=DDT-Velocity-Flat-D1-v0 --num_envs 4 --headless
 ```
 
 D1 平地的观测/动作空间（已实测）：
@@ -145,29 +134,22 @@ action: (num_envs, 8)
 
 ```bash
 # D1 平地
-python -u scripts/np3o/train.py \
-  --task=DDT-Velocity-Flat-D1-v0 \
-  --num_envs 4096 --headless
+python -u scripts/np3o/train.py --task=DDT-Velocity-Flat-D1-v0 --num_envs 4096 --headless
 
 # D1 崎岖
-python -u scripts/np3o/train.py \
-  --task=DDT-Velocity-Rough-D1-v0 \
-  --num_envs 4096 --headless
+python -u scripts/np3o/train.py --task=DDT-Velocity-Rough-D1-v0 --num_envs 4096 --headless
 
 # Tita 平地
-python -u scripts/np3o/train.py \
-  --task=DDT-Velocity-Flat-Tita-v0 \
-  --num_envs 4096 --headless
+python -u scripts/np3o/train.py --task=DDT-Velocity-Flat-Tita-v0 --num_envs 4096 --headless
 
 # D1H 平地
-python -u scripts/np3o/train.py \
-  --task=DDT-Velocity-Flat-D1H-v0 \
-  --num_envs 4096 --headless
+python -u scripts/np3o/train.py --task=DDT-Velocity-Flat-D1H-v0 --num_envs 4096 --headless
 
 # D1H 崎岖
-python -u scripts/np3o/train.py \
-  --task=DDT-Velocity-Rough-D1H-v0 \
-  --num_envs 4096 --headless
+python -u scripts/np3o/train.py --task=DDT-Velocity-Rough-D1H-v0 --num_envs 4096 --headless
+
+# D1H 平地起跳旋转（技能任务，默认 180°）
+python -u scripts/np3o/train.py --task=DDT-Jump-Spin-Flat-D1H-v0 --num_envs 4096 --headless
 ```
 
 常用参数：
@@ -194,23 +176,22 @@ python -u scripts/np3o/train.py \
 ### 5.6 恢复训练
 
 ```bash
-python -u scripts/np3o/train.py \
-  --task=DDT-Velocity-Flat-D1-v0 \
-  --num_envs 4096 --headless \
-  --resume \
-  --load_run ".*" \
-  --load_checkpoint "model_.*\.pt"
+python -u scripts/np3o/train.py --task=DDT-Velocity-Flat-D1-v0 --num_envs 4096 --headless --resume --load_run ".*" --load_checkpoint "model_.*\.pt"
 ```
 
 ---
 
 ## 6. 监控训练
 
+另开一个终端（训练进程不用停）：
+
 ```bash
-tensorboard --logdir logs/np3o
+conda activate env_isaaclab
+cd /home/egg/DDT_ALL/DDT_Lab_EGG
+tensorboard --logdir /home/egg/DDT_ALL/DDT_Lab_EGG/logs/np3o
 ```
 
-浏览器打开 `http://localhost:6006`。
+浏览器打开 `http://localhost:6006`。`tensorboard` 只装在 `env_isaaclab` 环境里，必须先激活；启动时的 `TensorFlow installation not found` 提示可忽略，本仓库用的是 PyTorch 的 `SummaryWriter`，不需要 TensorFlow。
 
 重点指标：
 
@@ -240,26 +221,60 @@ logs/np3o/<experiment_name>/<日期_时间>/
 ### 7.1 推演
 
 ```bash
-python -u scripts/np3o/play.py \
-  --task=DDT-Velocity-Flat-D1-Play-v0
+python -u scripts/np3o/play.py --task=DDT-Velocity-Flat-D1-Play-v0
 ```
 
 默认自动加载 `logs/np3o/d1_flat/` 下最新 checkpoint；也可显式指定：
 
 ```bash
-python -u scripts/np3o/play.py \
-  --task=DDT-Velocity-Flat-D1-Play-v0 \
-  --checkpoint /绝对路径/model_5000.pt
+python -u scripts/np3o/play.py --task=DDT-Velocity-Flat-D1-Play-v0 --checkpoint /绝对路径/model_5000.pt
 ```
 
-### 7.2 只导出、不推演
+> 本机是混合显卡（AMD 核显负责显示 + RTX 5070 负责计算）。**开 GUI 推演时请加 `--rendering_mode performance`**，否则容易卡在着色器编译阶段或进程直接消失；原因与排查见 [`docs/troubleshooting_zh.md`](docs/troubleshooting_zh.md) 第 3 节。
+
+### 7.2 导出视频
+
+依次执行三行：
 
 ```bash
-python -u scripts/np3o/play.py \
-  --task=DDT-Velocity-Flat-D1H-Play-v0 \
-  --export_policy \
-  --export_dir /tmp/d1h_export \
-  --headless
+conda activate env_isaaclab
+cd /home/egg/DDT_ALL/DDT_Lab_EGG
+python -u scripts/np3o/play.py --task=DDT-Velocity-Flat-D1H-Play-v0 --num_envs 1 --headless --video --video_length 1000
+```
+
+不写 `--checkpoint` 时会自动加载 `logs/np3o/<experiment_name>/` 下最新一次训练的最新模型。
+
+视频输出在 checkpoint 同级的 `videos/play/`，例如：
+
+```
+logs/np3o/d1h_flat/2026-12-11_16-36-08/videos/play/rl-video-step-0.mp4
+```
+
+参数说明：
+
+| 参数 | 说明 |
+|------|------|
+| `--video` | 开启录像，同时自动打开 `enable_cameras` |
+| `--video_length` | 录制步数，50 Hz 下 1000 步 = 20 秒 |
+| `--video_dir` | 覆盖输出目录 |
+| `--num_envs` | 建议 1~4，画面干净且省显存 |
+| `--cam_eye` | 相机位置，默认 `1.3 1.3 0.85` |
+| `--cam_lookat` | 相机注视点，默认 `0 0 0.38` |
+
+录像模式下镜头会自动拉近到 `env_0` 的机器人身上（默认视角 `7.5 7.5 7.5` 会让机器人显得很小），同时关闭速度命令的箭头显示。想调整构图时用最后两个参数，例如更远一点：
+
+```bash
+python -u scripts/np3o/play.py --task=DDT-Velocity-Flat-D1H-Play-v0 --num_envs 1 --headless --video --video_length 1000 --cam_eye 2.0 2.0 1.2 --cam_lookat 0 0 0.35
+```
+
+视频为 1280×720、50 fps、h264，`video_length ÷ 50` 即时长。录制方式是 Isaac Sim 离屏渲染逐帧取图后用 ffmpeg 编码，不是屏幕录制，所以 `--headless` 也能用；录完进程自动退出。
+
+> 8 GB 显存下同一时间只能跑一个 Isaac Sim 实例。录像前先 `nvidia-smi` 确认没有残留进程，否则会出现 `Failed to create any GPU devices` 或 `CUDA error: out of memory`。
+
+### 7.3 只导出、不推演
+
+```bash
+python -u scripts/np3o/play.py --task=DDT-Velocity-Flat-D1H-Play-v0 --export_policy --export_dir /tmp/d1h_export --headless
 ```
 
 导出内容：
@@ -270,7 +285,7 @@ python -u scripts/np3o/play.py \
 └── policy.onnx   # ONNX（opset 13）
 ```
 
-### 7.3 ONNX 接口（已实测）
+### 7.4 ONNX 接口（已实测）
 
 | 机器人 | 输入 `nn_input0` | 输入 `nn_input1` | 输出 `nn_output` |
 |--------|------------------|------------------|------------------|
@@ -312,13 +327,11 @@ history_len: 10
 1. 备份原模型：
    ```bash
    cd /home/egg/DDT_ALL/DDT_ros2_control_EGG
-   cp controller/rl_controller/config/d1/flat.onnx \
-      controller/rl_controller/config/d1/flat.onnx.bak
+   cp controller/rl_controller/config/d1/flat.onnx controller/rl_controller/config/d1/flat.onnx.bak
    ```
 2. 替换模型：
    ```bash
-   cp /tmp/d1_export/policy.onnx \
-      controller/rl_controller/config/d1/flat.onnx
+   cp /tmp/d1_export/policy.onnx controller/rl_controller/config/d1/flat.onnx
    ```
 3. 确认 `controller/rl_controller/config/d1/controllers.yaml` 中的 `policy_path`、`num_obs`、`num_actions`、`history_len` 与训练配置一致。
 4. 运行 MuJoCo sim2sim：
@@ -343,8 +356,7 @@ default_joint_angles: [0.0, 0.8, -1.5, 0.0, 0.0, 0.8, -1.5, 0.0]
 
 1. 把导出的 `policy.onnx` 复制到部署仓库：
    ```bash
-   cp /tmp/d1h_export/policy.onnx \
-      /home/egg/DDT_ALL/DDT_ros2_control_EGG/controller/rl_controller/config/d1h/flat_lab.onnx
+   cp /tmp/d1h_export/policy.onnx /home/egg/DDT_ALL/DDT_ros2_control_EGG/controller/rl_controller/config/d1h/flat_lab.onnx
    ```
 2. 在 `config/d1h/controllers.yaml` 的 `rl_policy_names` 中加入 `rl_flat_lab`，并新增对应条目：
    ```yaml
@@ -367,94 +379,21 @@ default_joint_angles: [0.0, 0.8, -1.5, 0.0, 0.0, 0.8, -1.5, 0.0]
 
 ---
 
-## 9. 本机验证记录（2026-12-11）
+## 9. 排查与常见问题
 
-| 项目 | 命令 | 结果 |
-|------|------|------|
-| 任务注册 | `python -u scripts/list_envs.py` | 12 个任务正常列出 |
-| D1 平地环境 | `zero_agent.py --num_envs 4` | 观测/动作空间正确 |
-| D1 平地训练 | `train.py --num_envs 4096 --max_iterations 1` | 通过，单轮 2.31 s |
-| D1 崎岖训练 | `train.py --num_envs 256 --max_iterations 1` | 通过 |
-| D1H 平地训练 | `train.py --num_envs 4096 --max_iterations 1` | 通过，单轮 2.18 s |
-| D1H 崎岖训练 | `train.py --num_envs 256 --max_iterations 1` | 通过，单轮 2.03 s |
-| Tita 平地训练 | `train.py --num_envs 256 --max_iterations 1` | 通过 |
-| Tita 崎岖训练 | `train.py --num_envs 256 --max_iterations 1` | 通过 |
-| ONNX 导出（D1） | `play.py --export_policy` | 输入 `(1,57)` + `(1,10,57)`，输出 `(1,16)` |
-| ONNX 导出（D1H） | `play.py --export_policy` | 输入 `(1,33)` + `(1,10,33)`，输出 `(1,8)` |
-| ONNX 推理 | onnxruntime 零输入 | 通过，输出 `(1,16)` |
+本机专属的适配细节、验证记录和问题排查都放在 [docs/troubleshooting_zh.md](docs/troubleshooting_zh.md)，README 只留高频几条：
+
+| 问题 | 处理 |
+|------|------|
+| GUI 推演卡死、无响应、进程消失 | 加 `--rendering_mode performance`（混合显卡跨卡呈现，详见文档第 3 节） |
+| `ModuleNotFoundError: No module named 'isaaclab'` | 在 `env_isaaclab` 中把 editable 安装指回 `/home/egg/Tools/IsaacLab` |
+| 显存不足 / `Failed to create any GPU devices` | 降 `--num_envs`，`nvidia-smi` 确认无残留 Isaac 进程 |
+| 推演找不到 checkpoint | 用 `--checkpoint` 显式指定路径 |
+| D1 补丁、D1H 新增任务、资产路径、验证记录 | 见文档第 1、2、4 节 |
 
 ---
 
-## 10. 已知问题与注意事项
-
-1. **D1 的 `.*_base_link` 补丁**
-   官方 `d1/rough_env_cfg.py` 中 3 处 `body_names=".*_base_link"` 无法匹配当前 URDF 的 `base_link`，会导致环境创建报错。本机已改为 `base_link`，改动未提交；同步上游时注意保留。
-
-2. **运行时加 `python -u`**
-   Isaac Sim 关闭时可能直接退出，未刷新的 stdout 会丢失。`list_envs.py` 不加 `-u` 可能看不到任务表格。
-
-3. **D1H 是新加的任务**
-   资产、flat/rough 配置和 12 个任务的注册均已在本地完成并通过训练验证；奖励权重参考 D1/Tita 与 D1H 原始配置做了双足适配，实际步态效果仍需按训练曲线调参。部署时注意 8.1 节的轮速动作尺度。
-
-4. **上游 README 的克隆命令已过时**
-   原文写的是 `git clone https://github.com/DDTRobot/DDT_Lab/tree/np3o`，但远程没有 `np3o` 分支；直接克隆 `main` 即可。
-
-5. **机器人资产路径**
-   `source/ddt_lab/ddt_lab/assets/ddt_robot.py` 中 `DDT_MODEL_DIR` 解析为 `<仓库根>/ddt_ros2_control/urdfs`。本机已把 D1 / D1H / Tita 的描述包复制到该目录，与 `DDT_ros2_control_EGG` 无依赖；换机器时同样复制这三个目录即可。
-
-6. **首次启动较慢**
-   Isaac Sim 启动和 URDF→USD 转换需要几十秒，属正常现象。
-
-7. **训练日志会占用空间**
-   `logs/` 会持续增长；不需要的历史实验可手动删除。该目录已被 `.gitignore` 忽略。
-
----
-
-## 11. 常见问题
-
-**Q: `ModuleNotFoundError: No module named 'isaaclab'`**
-
-检查 `env_isaaclab` 中 editable 安装是否指向 `/home/egg/Tools/IsaacLab`：
-
-```bash
-python -c "import isaaclab; print(isaaclab.__file__)"
-```
-
-若仍指向 `/home/egg/IsaacLab`，在 `env_isaaclab` 中重新安装：
-
-```bash
-cd /home/egg/Tools/IsaacLab
-for p in isaaclab isaaclab_assets isaaclab_contrib isaaclab_mimic isaaclab_rl isaaclab_tasks; do
-  python -m pip install --no-deps -e source/$p
-done
-```
-
-**Q: `FileNotFoundError` / 找不到 URDF**
-
-确认资产目录存在：
-
-```bash
-ls ddt_ros2_control/urdfs
-ls ddt_ros2_control/urdfs/d1_description/urdf/robot.urdf
-ls ddt_ros2_control/urdfs/d1h_description/urdf/robot.urdf
-ls ddt_ros2_control/urdfs/tita_description/urdf/robot.urdf
-```
-
-**Q: 显存不足**
-
-降低 `--num_envs`，关闭 Isaac Sim GUI、浏览器和其他 GPU 程序，并确认使用 `--headless`。
-
-**Q: 训练很慢 / GPU 没跑满**
-
-检查 `nvidia-smi` 是否使用 RTX 5070；确认没有误用 CPU。训练启动日志中会打印 `cuda:0` 与 GPU 信息。
-
-**Q: 推演时找不到 checkpoint**
-
-`play.py` 默认查找 `logs/np3o/<experiment_name>/`。若日志目录被删除，需要用 `--checkpoint` 指定模型路径。
-
----
-
-## 12. 参考
+## 10. 参考
 
 - 官方仓库：<https://github.com/DDTRobot/DDT_Lab>
 - Isaac Lab 文档：<https://isaac-sim.github.io/IsaacLab/>
